@@ -9,7 +9,7 @@ dependencies; the browser `fetch` is the only ambient requirement.
 ## Install
 
 ```bash
-npm install github:andrewpopov/fetch-client-kit#v0.3.5
+npm install github:andrewpopov/fetch-client-kit#v0.5.1
 ```
 
 ## Usage
@@ -192,6 +192,41 @@ benign instead of a family-wide logout.
 - `parseResponse<T>(response)` — the parse `request` applies: a non-ok response
   rejects with `parseError`'s Error, a 2xx body is parsed as JSON, an empty body
   is `undefined`.
+
+### Root exports (`@andrewpopov/fetch-client-kit`)
+
+- `createFetchClient(options: FetchClientOptions): FetchClient`: options and methods are above. `fetcher` is late-bound (the global `fetch` is re-read on every call, so a later stub is honoured). A refresh rejection counts as `false`; `onAuthFailure` runs at most once per refresh attempt and its throw is swallowed.
+- `cookieAuth(config?: { refreshPath?, credentials? }): AuthStrategy`: defaults `refreshPath: '/api/auth/refresh'`, `credentials: 'include'`. `refresh` POSTs `{}` and resolves `res.ok`, or `false` on a network error.
+- `bearerAuth(config): BearerAuthStrategy`: `config` is `{ getAccessToken: () => string | null, onRefreshed: (response: Response) => Promise<boolean> | boolean, refreshPath?, credentials?, crossTabRefresh? }`; same defaults as `cookieAuth`. `onRefreshed` persists the new tokens and returns `false` to mark the refresh failed. The returned strategy adds `close(): void`, which disposes the `BroadcastChannel` (a no-op without `crossTabRefresh`).
+- `csrfAuth(config?: { getCsrfToken, refreshPath?, credentials?, headerName? }): AuthStrategy`: header name defaults to `x-csrf-token`; without a config, `getCsrfToken` returns `null` and no header is added.
+- `isAbortError(error: unknown): error is { name: 'AbortError' }`: true for any value whose `name` is `AbortError`.
+
+Types:
+
+- `AuthStrategy`: `{ decorate(request: RequestInit): RequestInit, refresh(context: RefreshContext): Promise<boolean> }`; `refresh` never throws, a failure is `false`.
+- `RefreshContext`: `{ baseUrl, fetcher }` handed to `refresh`.
+- `FetchClientOptions`: the options table above.
+- `FetchClient`: `{ request, refresh, exchange, parseResponse }`.
+- `AttemptContext`: `{ url, fetcher, decorate }` handed to an `exchange` attempt.
+- `ExchangeGuard`: `{ signal?: AbortSignal, beforeRetry?: () => void }`.
+- `CrossTabRefreshOptions`: `{ channelName: string, onTokenReceived: (accessToken: string) => void, leaderTimeoutMs?: number }`; `leaderTimeoutMs` defaults to `4000`.
+- `BearerAuthStrategy`: `AuthStrategy` plus `close()`.
+
+### Upload exports (`@andrewpopov/fetch-client-kit/upload`)
+
+- `upload<T>(client: FetchClient, options: UploadCall): Promise<T>`: sends the body through `client.exchange`. Rejects with an `AbortError` on any cancellation, with `parseError`'s Error on a non-2xx response, a `TypeError` on a network failure, and the `beforeRetry` throw unchanged.
+- `xhrUploadTransport(): UploadTransport`: XMLHttpRequest transport with progress; skips headers browsers forbid. Rejects with `xhrUploadTransport cannot honour credentials: 'omit'; use fetchUploadTransport` for `credentials: 'omit'`, and with `TypeError('Network request failed')` on a network error.
+- `fetchUploadTransport(fetcher?: typeof fetch): UploadTransport`: fetch transport, no progress, honours every `credentials` mode; the global `fetch` is the late-bound default.
+- `isAbortError`: the same function as the root export.
+
+Types:
+
+- `UploadProgress`: `{ loaded: number, total: number | undefined }`.
+- `UploadBody`: `Blob | FormData | ArrayBuffer | ArrayBufferView | URLSearchParams | string`.
+- `UploadOptions`: `{ path, method: 'POST' | 'PUT' | 'PATCH', body, headers?, onProgress?, signal?, beforeRetry? }`.
+- `UploadCall`: `UploadOptions` plus `transport?: UploadTransport`.
+- `UploadSendRequest`: `{ url, method, headers, credentials?, body, onProgress?, signal? }` handed to a transport.
+- `UploadTransport`: `(request: UploadSendRequest) => Promise<Response>`; resolves any HTTP status, never retries.
 
 ## Uploads
 
